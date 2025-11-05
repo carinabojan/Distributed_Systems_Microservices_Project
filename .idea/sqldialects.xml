@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="SqlDialectMappings">
+    <file url="file://$PROJECT_DIR$/backend/initdb_auth/create_db.sql" dialect="GenericSQL" />
+    <file url="file://$PROJECT_DIR$/backend/initdb_device/create_db.sql" dialect="GenericSQL" />
+    <file url="file://$PROJECT_DIR$/backend/initdb_user/create_db.sql" dialect="GenericSQL" />
+  </component>
+</project>

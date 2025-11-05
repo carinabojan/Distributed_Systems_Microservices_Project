@@ -1,0 +1,190 @@
+networks:
+  proxy-network:
+    driver: bridge
+
+volumes:
+  user-db:
+  device-db:
+  auth-db:
+
+services:
+  traefik:
+    image: traefik:v3.0
+    command:
+      - "--entrypoints.web.address=:80"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+    ports:
+      - "80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy-network
+
+  db_user:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d userdb" ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "5433:5432"
+    volumes:
+      - user-db:/var/lib/postgresql/data
+    networks:
+      - proxy-network
+
+  db_device:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: devicedb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d devicedb" ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "5434:5432"
+    volumes:
+      - device-db:/var/lib/postgresql/data
+    networks:
+      - proxy-network
+
+  db_auth:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: authdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d authdb" ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "5435:5432"
+    volumes:
+      - auth-db:/var/lib/postgresql/data
+    networks:
+      - proxy-network
+
+  user-micro:
+    build: ./backend/User
+    env_file: ./backend/user.env
+    networks:
+      - proxy-network
+    depends_on:
+      db_user:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+
+      # --- Swagger & docs (no auth) ---
+      - "traefik.http.routers.user-swagger.rule=PathPrefix(`/users/swagger-ui`) || PathPrefix(`/users/v3/api-docs`)"
+      - "traefik.http.routers.user-swagger.service=user"
+
+      # --- External API
+      - "traefik.http.routers.user-public.rule=PathPrefix(`/api/users`)"
+      - "traefik.http.routers.user-public.entrypoints=web"
+      - "traefik.http.routers.user-public.service=user"
+      - "traefik.http.routers.user-public.middlewares=user-stripprefix@docker,auth-forward@docker"
+      - "traefik.http.routers.user-public.priority=100"
+
+      # --- Internal (NO /api) ---
+      - "traefik.http.routers.user-internal.rule=Header(`X-Internal-Request`,`yes`) && PathPrefix(`/users`)"
+      - "traefik.http.routers.user-internal.entrypoints=web"
+      - "traefik.http.routers.user-internal.service=user"
+      - "traefik.http.routers.user-internal.middlewares=user-internal-verify@docker"
+      - "traefik.http.routers.user-internal.priority=150"
+
+      # --- Service port ---
+      - "traefik.http.services.user.loadbalancer.server.port=8081"
+
+      # --- Middlewares ---
+      - "traefik.http.middlewares.user-stripprefix.stripprefix.prefixes=/api"
+      - "traefik.http.middlewares.user-internal-verify.headers.customrequestheaders.X-Internal-Request=yes"
+
+      # --- AuthForward ---
+      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-micro:8083/auth/jwt-verification"
+      - "traefik.http.middlewares.auth-forward.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=Id,Role"
+
+  device-micro:
+    build: ./backend/Device
+    env_file: ./backend/device.env
+    networks:
+      - proxy-network
+    depends_on:
+      db_device:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+
+      # --- Swagger & docs (no auth) ---
+      - "traefik.http.routers.device-swagger.rule=PathPrefix(`/devices/swagger-ui`) || PathPrefix(`/devices/v3/api-docs`)"
+      - "traefik.http.routers.device-swagger.service=device"
+      - "traefik.http.routers.device-swagger.middlewares=device-docs-strip@docker"
+      - "traefik.http.middlewares.device-docs-strip.stripprefix.prefixes=/devices"
+
+      # --- External API
+      - "traefik.http.routers.device.rule=PathPrefix(`/api/devices`)"
+      - "traefik.http.routers.device.entrypoints=web"
+      - "traefik.http.routers.device.service=device"
+      - "traefik.http.routers.device.middlewares=device-stripprefix@docker,auth-forward@docker"
+      - "traefik.http.routers.device.priority=100"
+
+      # --- Service port ---
+      - "traefik.http.services.device.loadbalancer.server.port=8082"
+
+      # --- Middlewares ---
+      - "traefik.http.middlewares.device-stripprefix.stripprefix.prefixes=/api"
+
+      # --- AuthForward ---
+      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-micro:8083/auth/jwt-verification"
+      - "traefik.http.middlewares.auth-forward.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=Id,Role"
+
+  auth-micro:
+    build: ./backend/Authenticator
+    env_file: ./backend/auth.env
+    networks:
+      - proxy-network
+    depends_on:
+      db_auth:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+
+      # --- Swagger & docs (no auth) ---
+      - "traefik.http.routers.auth-swagger.rule=PathPrefix(`/auth/swagger-ui`) || PathPrefix(`/auth/v3/api-docs`)"
+      - "traefik.http.routers.auth-swagger.service=auth"
+
+      # --- External API (/api/...) ---
+      - "traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)"
+      - "traefik.http.routers.auth.entrypoints=web"
+      - "traefik.http.routers.auth.middlewares=auth-stripprefix@docker"
+      - "traefik.http.routers.auth.service=auth"
+      - "traefik.http.routers.auth.priority=100"
+      - "traefik.http.middlewares.auth-stripprefix.stripprefix.prefixes=/api"
+
+      # --- Service port ---
+      - "traefik.http.services.auth.loadbalancer.server.port=8083"
+
+  frontend:
+    build: ./frontend
+    networks: [ proxy-network ]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.front.rule=Host(`localhost`) && PathPrefix(`/`) && !PathPrefix(`/auth`) && !PathPrefix(`/users`) && !PathPrefix(`/devices`)"
+      - "traefik.http.routers.front.entrypoints=web"
+      - "traefik.http.services.front.loadbalancer.server.port=80"
+      - "traefik.http.routers.front.priority=1"
