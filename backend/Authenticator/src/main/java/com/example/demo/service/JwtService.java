@@ -24,7 +24,7 @@ public class JwtService {
     public String generateToken(String userId, Role role) {
         return Jwts.builder()
                 .setSubject(userId)
-                .claim("role", role.name()) // store role as string for easy reading
+                .claim("role", role.name())
                 .setIssuedAt(new Date())
                 .setExpiration(new Date(System.currentTimeMillis() + 1000L * 60 * 60 * 24)) // 24h
                 .signWith(externalKey)

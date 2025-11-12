@@ -4,7 +4,12 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="e040fb67-2cad-4873-b723-e36d79087630" name="Changes" comment="" />
+    <list default="true" id="e040fb67-2cad-4873-b723-e36d79087630" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/Authenticator/src/main/java/com/example/demo/service/JwtService.java" beforeDir="false" afterPath="$PROJECT_DIR$/backend/Authenticator/src/main/java/com/example/demo/service/JwtService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/Authenticator/src/main/resources/application.properties" beforeDir="false" afterPath="$PROJECT_DIR$/backend/Authenticator/src/main/resources/application.properties" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -165,7 +170,9 @@
       <workItem from="1762262574602" duration="581000" />
       <workItem from="1762285070602" duration="3734000" />
       <workItem from="1762355173969" duration="4125000" />
-      <workItem from="1762371285567" duration="1627000" />
+      <workItem from="1762371285567" duration="2246000" />
+      <workItem from="1762412502275" duration="1061000" />
+      <workItem from="1762442317107" duration="6736000" />
     </task>
     <servers />
   </component>

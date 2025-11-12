@@ -97,7 +97,7 @@ services:
       - "traefik.http.routers.user-public.middlewares=user-stripprefix@docker,auth-forward@docker"
       - "traefik.http.routers.user-public.priority=100"
 
-      # --- Internal (NO /api) ---
+      # --- Internal ---
       - "traefik.http.routers.user-internal.rule=Header(`X-Internal-Request`,`yes`) && PathPrefix(`/users`)"
       - "traefik.http.routers.user-internal.entrypoints=web"
       - "traefik.http.routers.user-internal.service=user"
