@@ -28,9 +28,7 @@ public class Device {
     @Column(name = "max_consumption", nullable = false)
     private Double maxConsumption;
 
-    // soft foreign key to the User microservice
-    @JdbcTypeCode(SqlTypes.UUID)
-    @Column(name = "user_id")  // nullable -> device can be unassigned
+    @Column(name = "user_id")
     private UUID userId;
 
     @Column(length = 255)

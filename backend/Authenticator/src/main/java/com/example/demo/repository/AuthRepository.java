@@ -11,6 +11,7 @@ public interface AuthRepository extends JpaRepository<Authenticator, UUID> {
     boolean existsByEmailIgnoreCase(String email);
     Optional<Authenticator> findByUsernameIgnoreCase(String username);
     Optional<Authenticator> findByEmailIgnoreCase(String email);
+
     boolean existsById(org.hibernate.validator.constraints.UUID id);
     void deleteById(org.hibernate.validator.constraints.UUID id);
 }

@@ -54,11 +54,15 @@ export interface UserDetailsDTO {
     age: number;
 }
 
-/** Devices */
 export interface DeviceDTO {
     id?: string;
     name: string;
     maxConsumption: number;
     userId: string | null;
     description?: string;
+}
+
+export interface MonitoringEnergyDTO {
+    hour: string;         // Example: "2025-02-20 14:00"
+    totalEnergy: number;  // Aggregated kWh for that hour
 }

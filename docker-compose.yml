@@ -6,10 +6,28 @@ volumes:
   user-db:
   device-db:
   auth-db:
+  monitoring-db:
 
 services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: [ "CMD", "rabbitmqctl", "status" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - proxy-network
   traefik:
-    image: traefik:v3.0
+    image: traefik:v3.6
     command:
       - "--entrypoints.web.address=:80"
       - "--providers.docker=true"
@@ -75,12 +93,33 @@ services:
     networks:
       - proxy-network
 
+  db_monitoring:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: monitoringdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d monitoringdb" ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "5436:5432"
+    volumes:
+      - monitoring-db:/var/lib/postgresql/data
+    networks:
+      - proxy-network
+
+
   user-micro:
     build: ./backend/User
     env_file: ./backend/user.env
     networks:
       - proxy-network
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       db_user:
         condition: service_healthy
     labels:
@@ -123,6 +162,8 @@ services:
     networks:
       - proxy-network
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       db_device:
         condition: service_healthy
     labels:
@@ -159,16 +200,24 @@ services:
     networks:
       - proxy-network
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       db_auth:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
 
-      # --- Swagger & docs (no auth) ---
+      # ---- PUBLIC JWT VERIFICATION (NO AUTH FORWARD) ----
+      - "traefik.http.routers.auth-jwt.rule=Path(`/api/auth/jwt-verification`)"
+      - "traefik.http.routers.auth-jwt.entrypoints=web"
+      - "traefik.http.routers.auth-jwt.service=auth"
+      - "traefik.http.routers.auth-jwt.priority=200"
+
+      # ---- Swagger ----
       - "traefik.http.routers.auth-swagger.rule=PathPrefix(`/auth/swagger-ui`) || PathPrefix(`/auth/v3/api-docs`)"
       - "traefik.http.routers.auth-swagger.service=auth"
 
-      # --- External API (/api/...) ---
+      # ---- Protected API ----
       - "traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)"
       - "traefik.http.routers.auth.entrypoints=web"
       - "traefik.http.routers.auth.middlewares=auth-stripprefix@docker"
@@ -176,8 +225,55 @@ services:
       - "traefik.http.routers.auth.priority=100"
       - "traefik.http.middlewares.auth-stripprefix.stripprefix.prefixes=/api"
 
-      # --- Service port ---
       - "traefik.http.services.auth.loadbalancer.server.port=8083"
+
+  #    labels:
+#      - "traefik.enable=true"
+#
+#      # --- Swagger & docs (no auth) ---
+#      - "traefik.http.routers.auth-swagger.rule=PathPrefix(`/auth/swagger-ui`) || PathPrefix(`/auth/v3/api-docs`)"
+#      - "traefik.http.routers.auth-swagger.service=auth"
+#
+#      # --- External API (/api/...) ---
+#      - "traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)"
+#      - "traefik.http.routers.auth.entrypoints=web"
+#      - "traefik.http.routers.auth.middlewares=auth-stripprefix@docker"
+#      - "traefik.http.routers.auth.service=auth"
+#      - "traefik.http.routers.auth.priority=100"
+#      - "traefik.http.middlewares.auth-stripprefix.stripprefix.prefixes=/api"
+#
+#      # --- Service port ---
+#      - "traefik.http.services.auth.loadbalancer.server.port=8083"
+
+  monitoring-micro:
+    build: ./backend/Monitoring
+    env_file: ./backend/monitoring.env
+    networks:
+      - proxy-network
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      db_monitoring:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+
+      # ---------------- External API: /api/monitoring/* ----------------
+      - "traefik.http.routers.monitoring.rule=PathPrefix(`/api/monitoring`)"
+      - "traefik.http.routers.monitoring.entrypoints=web"
+      - "traefik.http.routers.monitoring.service=monitoring"
+      - "traefik.http.routers.monitoring.middlewares=monitoring-stripprefix@docker,auth-forward@docker"
+      - "traefik.http.middlewares.monitoring-stripprefix.stripprefix.prefixes=/api"
+
+      # ---------------- Service port ----------------
+      - "traefik.http.services.monitoring.loadbalancer.server.port=8080"
+
+      # ---------------- AuthForward (JWT via Auth microservice) ----------------
+      - "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-micro:8083/auth/jwt-verification"
+      - "traefik.http.middlewares.auth-forward.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=Id,Role"
+
 
   frontend:
     build: ./frontend

@@ -10,6 +10,7 @@ import Users from './pages/Users';
 import Devices from './pages/Devices';
 import MyDevices from './pages/MyDevices';
 import Profile from './pages/Profile';
+import Monitoring from "./pages/Monitoring";
 
 const AppRouter: React.FC = () => (
     <Routes>
@@ -17,40 +18,45 @@ const AppRouter: React.FC = () => (
         <Route path="/register" element={<Register />} />
 
         <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-        <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
 
-        <Route
-            path="/users"
-            element={
-                <PrivateRoute>
-                    <RoleGate allow={['ADMIN']}>
-                        <Users />
-                    </RoleGate>
-                </PrivateRoute>
-            }
-        />
-        <Route
-            path="/devices"
-            element={
-                <PrivateRoute>
-                    <RoleGate allow={['ADMIN']}>
-                        <Devices />
-                    </RoleGate>
-                </PrivateRoute>
-            }
-        />
-        <Route
-            path="/my-devices"
-            element={
-                <PrivateRoute>
-                    <RoleGate allow={['CLIENT', 'ADMIN']}>
-                        <MyDevices />
-                    </RoleGate>
-                </PrivateRoute>
-            }
-        />
+        <Route path="/profile" element={
+            <PrivateRoute>
+                <Profile />
+            </PrivateRoute>
+        } />
 
-        <Route path="*" element={<Navigate to="/" />} />
+        <Route path="/users" element={
+            <PrivateRoute>
+                <RoleGate allow={['ADMIN']}>
+                    <Users />
+                </RoleGate>
+            </PrivateRoute>
+        } />
+
+        <Route path="/devices" element={
+            <PrivateRoute>
+                <RoleGate allow={['ADMIN']}>
+                    <Devices />
+                </RoleGate>
+            </PrivateRoute>
+        } />
+
+        <Route path="/my-devices" element={
+            <PrivateRoute>
+                <RoleGate allow={['CLIENT','ADMIN']}>
+                    <MyDevices />
+                </RoleGate>
+            </PrivateRoute>
+        } />
+
+        <Route path="/monitoring" element={
+            <PrivateRoute>
+                <RoleGate allow={['CLIENT','ADMIN']}>
+                    <Monitoring />
+                </RoleGate>
+            </PrivateRoute>
+        } />
+        <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
 );
 

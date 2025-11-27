@@ -20,9 +20,10 @@ public class Config {
                 .authorizeHttpRequests(a -> a
                         // Actuator & Swagger (public)
                         .requestMatchers("/auth/swagger-ui/**", "/auth/v3/api-docs/**", "/auth/swagger-ui.html", "/actuator/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/**", "/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/auth/internal/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/auth/jwt-verification").permitAll()
+                        .requestMatchers("/auth/jwt-verification", "/api/auth/jwt-verification").permitAll()
+
 
                         .anyRequest().authenticated()
                 );

@@ -7,6 +7,8 @@
         <option value="$PROJECT_DIR$/backend/User/pom.xml" />
         <option value="$PROJECT_DIR$/backend/Device/pom.xml" />
         <option value="$PROJECT_DIR$/backend/Authenticator/pom.xml" />
+        <option value="$PROJECT_DIR$/backend/datasimulator/pom.xml" />
+        <option value="$PROJECT_DIR$/backend/Monitoring/pom.xml" />
       </list>
     </option>
   </component>

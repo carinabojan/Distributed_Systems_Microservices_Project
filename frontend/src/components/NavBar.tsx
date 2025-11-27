@@ -50,7 +50,10 @@ const NavBar: React.FC = () => {
 
                         {/* Admin & Client */}
                         {(role === 'ADMIN' || role === 'CLIENT') && (
-                            <NavLink to="/my-devices" label="My Devices" />
+                            <>
+                                <NavLink to="/my-devices" label="My Devices" />
+                                <NavLink to="/monitoring" label="Monitoring" />
+                            </>
                         )}
                     </nav>
                 </div>

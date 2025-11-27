@@ -6,6 +6,8 @@ import com.example.demo.dto.UserDetailsDTO;
 import com.example.demo.dto.constructor.UserBuilder;
 import com.example.demo.entity.User;
 import com.example.demo.handler.exceptions.ResourceNotFoundException;
+import com.example.demo.rabbitmq.UserToAuthEventPublisher;
+import com.example.demo.rabbitmq.UserToDeviceEventPublisher;
 import com.example.demo.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,9 +27,16 @@ import java.util.stream.Collectors;
 public class UserService {
     private static final Logger LOGGER = LoggerFactory.getLogger(UserService.class);
     private final UserRepository userRepository;
+    private final UserToDeviceEventPublisher publisher;
+    private final UserToDeviceEventPublisher publisher2;
+    private final UserToAuthEventPublisher publisher3;
     @Autowired
-    public UserService(UserRepository userRepository) {
+    public UserService(UserRepository userRepository, UserToDeviceEventPublisher publisher,
+                       UserToDeviceEventPublisher publisher2,  UserToAuthEventPublisher publisher3) {
         this.userRepository = userRepository;
+        this.publisher = publisher;
+        this.publisher2 = publisher2;
+        this.publisher3 = publisher3;
     }
 
     public List<UserDTO> findUser() {
@@ -56,6 +65,9 @@ public class UserService {
         User user = UserBuilder.toEntity(dto); // maps username/email/fullName/role/age
         user.setId(dto.getId());               // enforce the ID that came from Auth
         userRepository.save(user);
+
+        publisher.publishUserCreated(user.getId());
+
         return user.getId();
     }
 
@@ -94,6 +106,12 @@ public class UserService {
         if (!userRepository.existsById(id)) {
             throw new ResourceNotFoundException("User " + id + " not found");
         }
+
+        // NEW: notify Auth
+        publisher3.publishUserDeleted(id);
+
+        // NEW: notify Device (same event reused)
+        publisher2.publishUserDeleted(id);
         userRepository.deleteById(id);
     }
 

@@ -1,177 +1,263 @@
-# Energy Management System – Distributed Request–Reply Architecture
+# Assignment 2 – Asynchronous Communication & Monitoring Microservice
 
-**Faculty of Automation and Computer Science**  
-**Distributed Systems – Assignment 1 (Request–Reply Communication)**  
-**Academic Year:** 2025-2026  
+**Distributed Systems – 2025–2026**
 
 ---
 
-## Project Overview
-This project implements an **Energy Management System (EMS)** built on a **Request–Reply communication paradigm** and a **distributed microservice architecture**.  
-It allows authenticated users to access, monitor, and manage smart energy devices through independent containerized services deployed with **Docker** and orchestrated by **Traefik** (reverse proxy + API gateway).
+## Overview
 
-The platform defines two roles:
+Assignment 2 extends the Energy Management System from Assignment 1 by adding a **fully asynchronous, event-driven pipeline** for collecting, processing, storing, and visualizing energy consumption data.
 
-- **Administrator** — CRUD on Users and Devices; assign/unassign devices to users.  
-- **Client** — login and view the devices assigned to their account.
+This extension introduces:
 
----
-
-## Components
-
-| Component | Description                                                      |
-| --- |------------------------------------------------------------------|
-| **Frontend (React)** | Role-based UI for login and CRUD pages.                          |
-| **Auth Microservice** | Login, register, adminCreate, JWT generation & verification.     |
-| **User Microservice** | CRUD for users.                                                  |
-| **Device Microservice** | CRUD for devices & mapping devices to users.                     |
-| **Traefik Gateway** | Reverse proxy & API gateway; validates requests via ForwardAuth. |
-| **PostgreSQL Databases** | Dedicated DB per microservice (auth/user/device).                |
+* A **Device Data Simulator** (event producer)
+* **RabbitMQ message queues** for device/user synchronization & measurement events
+* A **Monitoring Microservice**
+* Hourly aggregation of energy consumption
+* A **React chart** for daily visualization
 
 ---
 
-## Technologies
+#  New Components Added in Assignment 2
 
-- **Backend:** Java 21, Spring Boot 3.x, Spring Security, Spring Data JPA  
-- **Frontend:** React 
-- **Gateway:** Traefik  
-- **Auth:** JWT (stateless)  
-- **Docs:** Swagger / OpenAPI 3  
-- **Deployment:** Docker & Docker Compose
+---
 
+## 1️ Device Data Simulator – *Event Producer*
 
-## Repository Structure
+A standalone **Spring Boot application** that runs **manually** (NOT in Docker).
+It simulates IoT devices sending energy readings every **10 minutes**.
 
-```
-backend/
- ├── Auth/        # Authentication microservice
- ├── User/        # User management microservice
- ├── Device/      # Device management microservice
-frontend/
- └── energy-ui/   # React app (Vite)
-docker-compose.yml
+### ✔ What it does
+
+* Allows to configure a device in application.properties
+* Generates automatic readings every 10 minutes (instantly but with a gap of 10 min)
+* Publishes JSON messages to RabbitMQ → `app.queue.name`
+* Feeds the Monitoring Microservice with realistic sensor data
+
+### ✔ Message Format
+
+```json
+{
+  "timestamp": "2025-11-24 18:20:00",
+  "device_id": "UUID",
+  "measurement_value": 0.533
+}
 ```
 
 ---
 
-## Build & Run
+## 2️ RabbitMQ – *Asynchronous Message Transport*
 
-### 1) Clone
+Two groups of queues were introduced:
+
+---
+
+### **A) Synchronization Queues**
+
+These queues ensure microservices stay consistent when users or devices are modified.
+
+| Event             | Producer            | Consumers    |
+| ----------------- |---------------------|--------------|
+| **UserCreated**   | Auth Microservice   | User         |
+| **UserCreated**   | User Microservice   | Device       |
+| **UserDeleted**   | User Microservice   | Auth, Device |
+| **DeviceCreated** | Device Microservice | Monitoring   |
+| **DeviceDeleted** | Device Microservice | Monitoring   |
+
+Each service declares queues via its own `RabbitConfig`:
+
+```java
+@Bean
+public Queue deviceCreatedQueue(@Value("${app.queue.device-created}") String name) {
+    return new Queue(name, true);
+}
+```
+
+---
+
+### **B) Measurement Queue**
+
+Used exclusively for energy readings produced by the simulator:
+
+```
+device.data.queue
+```
+
+All consumption events are delivered here and processed asynchronously.
+
+---
+
+# 3️ Monitoring Microservice – *Event Consumer & Aggregator*
+
+The Monitoring Microservice is responsible for:
+
+* Listening to measurement events
+* Validating and parsing incoming JSON
+* Aggregating **six 10-minute measurements = 1 hour**
+* Storing hourly totals in PostgreSQL
+* Synchronizing devices via RabbitMQ messages
+* Exposing REST endpoints for the frontend
+
+---
+
+##  Measurement Consumption & Accumulation
+
+The core event listener:
+
+```java
+@RabbitListener(queues = "${app.queue.name}")
+public void receiveMessage(String jsonMessage);
+```
+
+To compute hourly totals, the service uses:
+
+```java
+Map<String, HourAccumulator> accumulators;
+```
+
+Each entry tracks:
+
+* hourStart
+* sum of readings
+* count (0 → 6)
+
+When `count == 6`:
+
+* Create an `HourlyEnergy` record
+* Save to DB
+* Remove accumulator
+
+---
+
+##  HourlyEnergy Entity
+
+```java
+@Entity
+@Table(name = "hourly_energy")
+public class HourlyEnergy {
+    @Id @GeneratedValue private UUID id;
+    private UUID deviceId;
+    private LocalDateTime hourStart;
+    private Double totalEnergy;
+}
+```
+
+---
+
+##  Efficient Daily Query
+
+```java
+@Query("""
+    SELECT h FROM HourlyEnergy h
+    WHERE h.deviceId = :deviceId
+      AND DATE(h.hourStart) = :day
+""")
+List<HourlyEnergy> findForDay(UUID deviceId, LocalDate day);
+```
+
+---
+
+##  REST Endpoint
+
+```
+GET /api/monitoring/devices/{deviceId}/energy?day=YYYY-MM-DD
+```
+
+### Example response:
+
+```json
+[
+  {
+    "hour": "2025-11-23T18:00:00",
+    "totalEnergy": 3.54
+  }
+]
+```
+
+---
+
+# 4 Frontend Monitoring Page (React)
+
+A new page in the React UI allows the user to:
+
+* See **only their assigned devices**
+* Select a date
+* Fetch hourly consumption for that device/day
+* View an interactive **LineChart** (Recharts)
+
+### Chart details
+
+* **X-axis:** hour
+* **Y-axis:** total energy (kWh)
+* Automatically updates when device/day changes
+
+---
+
+# 5 Cross-Service Synchronization
+
+The system now handles distributed consistency:
+
+### ✔ When a USER is created/deleted:
+
+User & Device microservices update their local tables.
+
+Auth->User->Device
+
+### ✔ When a DEVICE is created/deleted:
+
+Monitoring microservice updates internal device references.
+
+This avoids:
+
+* Orphaned data
+* Invalid readings
+* Inconsistent DB states
+
+---
+
+#  How to Run Assignment 2
+
+---
+
+## 1. Start all microservices (Docker)
+
 ```bash
-git clone https://gitlab.com/<ds_2025_30242_bojan_carina>/DS2025_30242_Bojan_Carina_Assignment_1.git
-cd DS2025_30242_Bojan_Carina_Assignment_1
+docker compose up --build
 ```
 
-### 2) Backend env files
-Each service has its own `.env`. Example for **device.env**:
-```
-SPRING_DATASOURCE_URL=jdbc:postgresql://db_device:5432/device_db
-SPRING_DATASOURCE_USERNAME=postgres
-SPRING_DATASOURCE_PASSWORD=postgres
+Services launched:
 
-# Swagger behind Traefik (/devices prefix)
-SPRINGDOC_SWAGGER_UI_URLS_0_NAME=Device Service API
-SPRINGDOC_SWAGGER_UI_URLS_0_URL=/devices/v3/api-docs
-SPRINGDOC_SWAGGER_UI_CONFIG_URL=/devices/v3/api-docs/swagger-config
-```
+* Backend microservices
+* RabbitMQ
+* PostgreSQL DBs
+* Traefik
+* Frontend UI
 
-### 3) Start everything with Docker
+---
+
+## 2. Start the Data Simulator (Manual Run)
+
 ```bash
-docker-compose up --build
-```
-When the containers are up:
-
-| Service | URL |
-| --- | --- |
-| Frontend UI | http://localhost |
-| Auth Swagger | http://localhost/auth/swagger-ui/index.html |
-| User Swagger | http://localhost/users/swagger-ui/index.html |
-| Device Swagger | http://localhost/devices/swagger-ui/index.html |
-| Traefik Dashboard | http://localhost:80 |
-
-> Traefik routing and ForwardAuth are defined in `docker-compose.yml`.
-
-
-## Authentication Flow
-
-1. The user logs in via **Auth** (`POST /auth/login`) or registers (`POST /auth/register`).  
-2. The Auth service returns a **JWT**.  
-3. The frontend stores the token (e.g., `localStorage`) and adds it to the `Authorization: Bearer <token>` header.  
-4. **Traefik** validates each request via `forwardAuth` to `auth-micro:8083/auth/jwt-verification`.  
-5. If valid, the request is forwarded to the target microservice.
-
----
-
-## API Summary
-
-### Auth
-| Method | Path | Description |
-| --- | --- | --- |
-| POST | `/auth/register` | Register new user |
-| POST | `/auth/login` | Authenticate & get JWT |
-| POST | `/auth/createAdmin` | Create admin & get JWT
-| GET | `/auth/jwt-verification` | Validate JWT (used by Traefik) |
-
-### Users
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/users` | List users (Admin) |
-| GET | `/users/{id}` | Get user |
-| POST | `/users` | Create user |
-| PUT | `/users/{id}` | Update user |
-| DELETE | `/users/{id}` | Delete user |
-
-### Devices
-| Method | Path | Description                  |
-|--------| --- |------------------------------|
-| GET    | `/devices` | List devices (Admin)         |
-| GET    | `/devices/mine` | Devices for current client   |
-| POST   | `/devices` | Create device                |
-| PUT    | `/devices/{id}` | Update device, Assign Device |
-| DELETE | `/devices/{id}` | Delete device                |
-
-> Minimal device fields: **id**, **name**, **maxConsumption**, **userId**, **description**.  
-> Minimal user fields: **id**, **username**, **email**, **role**, **fullName**, **age**.
-
----
-
-## Swagger / OpenAPI
-
-Each service exposes Swagger UI and the OpenAPI spec:
-
-| Service | Swagger UI |
-| --- | --- |
-| Auth | `/auth/swagger-ui/index.html` |
-| User | `/users/swagger-ui/index.html` |
-| Device | `/devices/swagger-ui/index.html` |
-
-The UI fetches `/…/v3/api-docs` through Traefik using the configured prefixes (e.g., `/devices/v3/api-docs`).
-
----
-
-## Traefik (in docker-compose)
-
-Example label snippets you’ll see (already set up):
-
-```yaml
-- "traefik.http.routers.device-swagger.rule=PathPrefix(`/devices/swagger-ui`) || PathPrefix(`/devices/v3/api-docs`)"
-- "traefik.http.routers.device-swagger.middlewares=device-docs-strip@docker"
-- "traefik.http.middlewares.device-docs-strip.stripprefix.prefixes=/devices"
-
-- "traefik.http.routers.device.rule=PathPrefix(`/api/devices`)"
-- "traefik.http.routers.device.middlewares=device-stripprefix@docker,auth-forward@docker"
-- "traefik.http.middlewares.device-stripprefix.stripprefix.prefixes=/api"
-
-- "traefik.http.middlewares.auth-forward.forwardauth.address=http://auth-micro:8083/auth/jwt-verification"
-- "traefik.http.middlewares.auth-forward.forwardauth.authRequestHeaders=Authorization"
-- "traefik.http.middlewares.auth-forward.forwardauth.authResponseHeaders=Id,Role"
+cd datasimulator
+mvn spring-boot:run
 ```
 
+This begins generating 10-minute measurement events.
+
 ---
 
-## Author
+## 3. Using the Application
 
-**Name:** Bojan Carina  
-**Group:** _DS2025 – Group 30242  
-**Course:** Distributed Systems
+1. Login
+2. Go to the **Monitoring** page
+3. Select a device
+4. Select a date
+5. View the generated **hourly energy chart**
+
+---
+
+#  Author
+
+**Bojan Carina**
+**Group 30242 – Distributed Systems**
 
